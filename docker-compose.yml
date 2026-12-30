@@ -1,0 +1,52 @@
+services:
+  frontend:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./frontend:/app
+    environment:
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in the root .env}
+      - FLASK_DEBUG=0
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  backend:
+    build: ./backend
+    ports:
+      - "127.0.0.1:6000:6000"
+    volumes:
+      - ./backend:/app
+    environment:
+      - MYSQL_HOST=mysql
+      - MYSQL_USER=root
+      - MYSQL_PASSWORD=${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the root .env}
+      - MYSQL_DB=mindtrack
+      - SECRET_KEY=${SECRET_KEY:?Set SECRET_KEY in the root .env}
+      - FLASK_DEBUG=0
+      - FLASK_APP=app
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6000/demo/projects"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  mysql:
+    image: mysql:8.0
+    environment:
+      - MYSQL_ROOT_PASSWORD=${MYSQL_ROOT_PASSWORD:?Set MYSQL_ROOT_PASSWORD in the root .env}
+      - MYSQL_DATABASE=mindtrack
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$${MYSQL_ROOT_PASSWORD}" mysql -h 127.0.0.1 -u root -D mindtrack -e "SELECT 1" >/dev/null']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  mysql_data:

@@ -69,4 +69,8 @@ frontend/static/bundle/
 
 # Misc
 .DS_Store
-Thumbs.db 
+Thumbs.db
+
+# Private variants anywhere in the tree, except the documented template.
+.env.*
+!.env.example

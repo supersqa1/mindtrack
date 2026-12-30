@@ -1,190 +1,43 @@
-# Mindtrack - Learning Progress Tracker
+# Mindtrack — Learning Progress Tracker
 
-A beginner-friendly web application for tracking learning progress through structured projects and tasks. Built with Flask (backend) and static HTML/CSS/JS (frontend).
+**Paused teaching prototype, not a finished service.** The April 2025 idea was to teach Python and REST APIs through a learner's checklist. A student can try a demo, register for an API key, and work through assigned tasks. The UI and API were partway through a redesign when work stopped.
 
-## Project Structure
+## Start here
 
-```
-mindtrack/
-├── backend/           # Flask backend application
-│   ├── routes/        # API route handlers
-│   ├── db.py          # Database connection and initialization
-│   ├── config.py      # Configuration settings
-│   ├── requirements.txt
-│   └── README.md      # Backend-specific documentation
-├── frontend/          # Static frontend application
-│   ├── static/        # Static assets (CSS, JS, images)
-│   ├── templates/     # HTML templates
-│   ├── requirements.txt
-│   └── README.md      # Frontend-specific documentation
-└── docker-compose.yml # Docker configuration
-```
+Before the recovery PR merges, clone `archive/mindtrack-revival` rather than the original README-only `main`. After merge, clone normally. The original implementation remains on `version_1_of_app` at `0e92e09`.
 
-## Features
-
-- **User Management**
-  - Registration and authentication
-  - API key-based access control
-  - Secure password handling
-
-- **Project & Task Management**
-  - Create and manage learning projects
-  - Track task completion status
-  - Submit task feedback and questions
-
-- **API Access**
-  - RESTful API endpoints
-  - API key authentication
-  - Demo data for testing
-
-- **Development Features**
-  - Docker-based deployment
-  - Separate frontend and backend services
-  - MySQL database
-  - Clean, modular codebase
-
-## Tech Stack
-
-### Backend
-- **Framework**: Flask
-- **Database**: MySQL
-- **Driver**: `pymysql`
-- **ORM**: None (raw SQL for learning purposes)
-- **Authentication**: Basic username/password + API key
-- **API Style**: REST
-
-### Frontend
-- **Static Site**: HTML/CSS/JS
-- **Styling**: Bootstrap 5
-- **JavaScript**: Vanilla JS
-- **API Communication**: Fetch API
-
-### Deployment
-- **Containerization**: Docker + Docker Compose
-- **Database**: MySQL 8.0
-- **Web Server**: Flask (development)
-
-## Getting Started
-
-### Prerequisites
-- Docker and Docker Compose
-- Git
-
-### Installation
-
-1. Clone the repository:
-```bash
-git clone <repository-url>
+```sh
+git clone --branch archive/mindtrack-revival https://github.com/supersqa1/mindtrack.git
 cd mindtrack
 ```
 
-2. Configure Environment Variables:
-Create a `.env` file in the backend directory with the following variables:
-```bash
-MYSQL_HOST=mysql
-MYSQL_USER=root
-MYSQL_PASSWORD=password
-MYSQL_DB=mindtrack
-SECRET_KEY=your-secret-key-here
+Use Docker Desktop or Docker Engine with Compose v2. From the repository root, on a fresh checkout:
+
+1. Run `cp .env.example .env` and `chmod 600 .env`. Run `openssl rand -hex 32` **twice** and paste one different result into each blank in `.env`. MySQL creates its local root credential on first initialization. The second value signs Flask sessions. No cloud account or pre-existing user key is required.
+2. Run `docker compose -p mindtrack-local config -q` and `docker compose -p mindtrack-local up --build -d --wait`. Use a new project name if that name already owns a database. The development database is private to Docker; changing `.env` later does not reset its password.
+3. Open [the demo](http://127.0.0.1:8000/demo), **not `/`**. Try [Swagger UI](http://127.0.0.1:8000/api/docs), then check the separate backend from a terminal:
+
+```sh
+curl -fsS http://127.0.0.1:6000/demo/projects
+curl -fsS http://127.0.0.1:6000/demo/tasks
 ```
 
-**Important Note about SECRET_KEY:**
-The `SECRET_KEY` is used for cryptographic operations in Flask. It should be:
-- At least 32 characters long
-- A random mix of uppercase letters, lowercase letters, numbers, and special characters
-- Different for each environment (development, staging, production)
-- Never committed to version control
+`docker compose -p mindtrack-local logs backend mysql` helps diagnose startup. Stop with `docker compose -p mindtrack-local down` to retain your data. Adding `-v` permanently removes that project's database. Keep this legacy stack local; the app uses development defaults outside Compose and the backend uses a local root login. Don't reuse real passwords, expose it to the internet or deploy these dependency pins.
 
-You can generate a secure secret key using Python:
-```python
-import secrets
-import string
+## What works and how to reproduce it
 
-def generate_secret_key(length=32):
-    alphabet = string.ascii_letters + string.digits + string.punctuation
-    return ''.join(secrets.choice(alphabet) for _ in range(length))
+The recovery check built both service images against a new MySQL 8.0.45 volume on an isolated Compose network. It tested HTTP responses inside Docker, not a full browser journey. The test did not use the old database.
 
-# Example output: 'k9#mP$2L!vX8@nQ5&jR3*hW7^bY4%cU6'
-```
+- **Backend, port 6000:** `backend/app.py` calls `backend/db.py` on startup. A first start created the five tables, one Learn Python project and four tasks. `GET /demo/projects` and `/demo/tasks` returned the seeds. No SQL dump is needed.
+- **First learner:** `POST /register` with JSON fields `email` and `password` returned 201; `POST /login` with the same body returned 200. Both returned the same `api_key`. Send it as `X-API-Key` on the protected routes below. Do not save keys in the repository.
+- **Progress:** `GET /me/tasks` returned 401 without a key and an empty list for a newly registered user. On a fresh database, register the first user **before** `POST /demo/tasks/create` (send `{}`). It assigns a demo task to user ID 1, not to the caller. Read its ID from `GET /me/tasks`. `POST /me/tasks/{id}/toggle` changed the stored status and `POST /me/tasks/{id}/feedback` accepted JSON with a `content` string.
+- **Frontend, port 8000:** `frontend/app.py` serves the templates and talks to `http://backend:6000`. `/login`, `/register`, `/demo`, `/api/demo/projects`, `/demo/projects`, `/api/docs` and `/swagger.json` returned 200. The frontend demo uses in-memory examples; it is not proof of MySQL persistence.
 
-3. Start the application:
-```bash
-docker-compose up --build
-```
+## Where to resume
 
-The application will be available at:
-- Frontend: http://localhost:8000
-- Backend API: http://localhost:6000
-- MySQL: localhost:3306
+1. Fix the duplicate `/` registrations. Flask-RESTX's `root` and the HTML `index` both claim `/`; the smoke check returned 404. Keep `/demo` as the working entry point until then.
+2. Pick one API contract. [openapi.yaml](openapi.yaml) is a seven-path design draft, not the running spec. The preserved Flask-RESTX experiment generates four paths. The UI expects project and API-key reset endpoints that the backend doesn't implement. Compare `frontend/app.py` with `backend/routes/user.py` and `backend/routes/demo.py` before changing either. Test the full sign-in → assignment → completion flow through the UI.
+3. Make seeding safe on restarts: `INSERT IGNORE` does not prevent duplicate task titles without a matching unique constraint. Replace the fixed demo user ID with explicit assignment. The old database contained repeated seed rows and a single incomplete demo assignment, not a separate curriculum.
+4. Review the legacy Python images and Flask/Werkzeug/requests pins before further use. The Swagger work intentionally remains available for inspection, including its older frontend requirements. Add automated tests before upgrading.
 
-### API Documentation
-
-#### Public Endpoints (No Auth Required)
-- `GET /demo/projects` - List sample projects
-- `GET /demo/tasks` - List sample tasks
-
-#### Authentication
-- `POST /register` - Register a new user
-- `POST /login` - Login with email and password
-
-#### User Endpoints (API Key Required)
-- `GET /me/api-key` - Get your API key
-- `GET /me/tasks` - List your tasks
-- `POST /me/tasks/<task_id>/toggle` - Toggle task status
-- `POST /me/tasks/<task_id>/feedback` - Submit task feedback
-
-For detailed API usage examples, see the [API Examples](docs/api-examples.md) document.
-
-## Development
-
-### Backend Development
-See [backend/README.md](backend/README.md) for detailed backend development instructions.
-
-### Frontend Development
-See [frontend/README.md](frontend/README.md) for detailed frontend development instructions.
-
-## Database Schema
-
-### users
-- id (INT, PRIMARY KEY)
-- email (VARCHAR(255), UNIQUE)
-- password_hash (VARCHAR(255))
-- api_key (VARCHAR(255), UNIQUE)
-- created_at (TIMESTAMP)
-
-### projects
-- id (INT, PRIMARY KEY)
-- title (VARCHAR(255))
-- description (TEXT)
-
-### tasks
-- id (INT, PRIMARY KEY)
-- project_id (INT, FOREIGN KEY)
-- title (VARCHAR(255))
-- description (TEXT)
-
-### user_tasks
-- id (INT, PRIMARY KEY)
-- user_id (INT, FOREIGN KEY)
-- task_id (INT, FOREIGN KEY)
-- is_done (BOOLEAN)
-- created_at (TIMESTAMP)
-
-### feedback
-- id (INT, PRIMARY KEY)
-- user_id (INT, FOREIGN KEY)
-- task_id (INT, FOREIGN KEY)
-- content (TEXT)
-- created_at (TIMESTAMP)
-
-## Contributing
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add some amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+[Original brief](Mindtrack-PRD.md) · [Historical progress notes](mindtrack_project_status.md) · [Backend notes](backend/README.md) · [Frontend notes](frontend/README.md). Those notes describe plans as well as code. Use this README for setup and tested behavior.

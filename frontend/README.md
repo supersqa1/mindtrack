@@ -1,5 +1,7 @@
 # Mindtrack Frontend
 
+> Historical development notes, not the current setup or a tested feature list. See the [recovery README](../README.md) for the root `.env`, running services and known gaps.
+
 The frontend service for Mindtrack, built with static HTML, CSS, and JavaScript.
 
 ## Directory Structure

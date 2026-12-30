@@ -1,9 +1,49 @@
 from flask import Flask, render_template, session, redirect, url_for, request, jsonify, flash
+from flask_restx import Api, Resource, fields, Namespace
 import requests
 from functools import wraps
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 app = Flask(__name__)
-app.secret_key = 'your-secret-key-here'  # Change this in production
+app.secret_key = os.getenv('SECRET_KEY', 'dev')
+
+# Initialize Flask-RESTX
+api = Api(
+    app,
+    version='1.0',
+    title='Mindtrack API',
+    description='A learning progress tracker API',
+    doc='/api/docs'  # Swagger UI will be available at /api/docs
+)
+
+# Define namespaces
+demo_ns = Namespace('demo', description='Demo endpoints for testing')
+projects_ns = Namespace('projects', description='Project operations')
+tasks_ns = Namespace('tasks', description='Task operations')
+auth_ns = Namespace('auth', description='Authentication operations')
+
+# Add namespaces to API
+api.add_namespace(demo_ns)
+api.add_namespace(projects_ns)
+api.add_namespace(tasks_ns)
+api.add_namespace(auth_ns)
+
+# Define models for request/response documentation
+project_model = api.model('Project', {
+    'id': fields.Integer,
+    'name': fields.String,
+    'description': fields.String
+})
+
+task_model = api.model('Task', {
+    'id': fields.Integer,
+    'title': fields.String,
+    'description': fields.String,
+    'is_done': fields.Boolean
+})
 
 # Backend API configuration
 BACKEND_URL = 'http://backend:6000'  # Using Docker service name
@@ -291,6 +331,62 @@ def public_project_tasks(project_id):
         return jsonify(response.json())
     except requests.exceptions.RequestException as e:
         return jsonify({'error': str(e)}), 400
+
+# Demo endpoints
+@demo_ns.route('/projects')
+class DemoProjects(Resource):
+    @demo_ns.doc('list_demo_projects')
+    @demo_ns.marshal_list_with(project_model)
+    def get(self):
+        return DEMO_PROJECTS
+
+@demo_ns.route('/projects/<int:project_id>/tasks')
+class DemoProjectTasks(Resource):
+    @demo_ns.doc('list_demo_project_tasks')
+    @demo_ns.marshal_list_with(task_model)
+    def get(self, project_id):
+        return DEMO_TASKS.get(project_id, [])
+
+@demo_ns.route('/tasks')
+class DemoTasks(Resource):
+    @demo_ns.doc('create_demo_task')
+    @demo_ns.expect(api.model('TaskInput', {
+        'title': fields.String(required=True),
+        'description': fields.String
+    }))
+    @demo_ns.marshal_with(task_model)
+    def post(self):
+        data = request.get_json()
+        if not data.get('title'):
+            api.abort(400, 'Title is required')
+
+        response_data = {
+            'id': len(DEMO_TASKS) + 1,
+            'title': data['title'],
+            'description': data.get('description', ''),
+            'is_done': False
+        }
+
+        return response_data
+
+# Protected endpoints
+@projects_ns.route('/')
+class ProjectList(Resource):
+    @projects_ns.doc('list_projects')
+    @projects_ns.marshal_list_with(project_model)
+    def get(self):
+        if 'api_key' not in session:
+            api.abort(401, 'API key required')
+
+        try:
+            response = requests.get(
+                f'{BACKEND_URL}/projects',
+                headers={'X-API-Key': session['api_key']}
+            )
+            response.raise_for_status()
+            return response.json()
+        except requests.exceptions.RequestException as e:
+            api.abort(400, str(e))
 
 if __name__ == '__main__':
     app.run(host='0.0.0.0', port=8000)

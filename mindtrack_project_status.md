@@ -1,5 +1,7 @@
 # Mindtrack Project Status
 
+> Historical development notes, not the current setup or a tested feature list. See the [recovery README](README.md) for the root `.env`, running services and known gaps.
+
 ## Project Overview
 Mindtrack is a learning progress tracker application designed to support a Python tutorial course. It helps learners track their progress through structured projects, manage tasks, and interact with a public API. The application demonstrates practical use of Python, backend APIs, authentication, and basic CRUD operations.
 
